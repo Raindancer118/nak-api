@@ -520,3 +520,21 @@ func TestSelfcheckAgainstFixturesAndDriftHint(t *testing.T) {
 		t.Errorf("hint = %s", err)
 	}
 }
+
+func TestIsCISFileLink(t *testing.T) {
+	ok := []string{
+		"https://cis.nordakademie.de/index.php?eID=dumpFile&t=f&f=1",
+		"https://cis.nordakademie.de/fileadmin/Infos/x.pdf",
+		"https://cis.nordakademie.de/securedl/sdl-eyJ0eXAi.abc/Planungshilfe.pdf",
+	}
+	for _, u := range ok {
+		if !isCISFileLink(u) {
+			t.Errorf("expected file link: %s", u)
+		}
+	}
+	for _, u := range []string{"https://cis.nordakademie.de/studium/bachelor/bachelorthesis", "https://cis.nordakademie.de/login/"} {
+		if isCISFileLink(u) {
+			t.Errorf("expected no file link: %s", u)
+		}
+	}
+}

@@ -708,7 +708,7 @@ func cisTools() []*Tool {
 				n, _ := args.Int("max_chars", 20000)
 				return pages.Fetch(c, args.Str("path"), int(n))
 			}},
-		{Name: "cis_download", Kind: Local, Desc: "Beliebige CIS-Datei herunterladen (dumpFile-/fileadmin-Links aus cis_page, Dokumente).",
+		{Name: "cis_download", Kind: Local, Desc: "Beliebige CIS-Datei herunterladen (dumpFile-/fileadmin-/securedl-Links aus cis_page, Dokumente).",
 			Params: []Param{{Name: "url", Required: true, Desc: "Datei-URL"}, {Name: "output_path", Desc: "Zielpfad/-ordner"}},
 			Run: func(a *app.App, args Args) (any, error) {
 				return downloadCIS(a, args.Str("url"), args.Str("output_path"))
@@ -718,15 +718,20 @@ func cisTools() []*Tool {
 
 var downloadAction = map[string]bool{"document": true, "transcript": true}
 
+// isCISFileLink: /securedl/ sind TYPO3-Links auf geschützte fileadmin-Dateien (z. B. Planungshilfe Bachelorthesis).
+func isCISFileLink(u string) bool {
+	return strings.Contains(u, "eID=dumpFile") || strings.Contains(u, "/fileadmin/") ||
+		strings.Contains(u, "/securedl/") || downloadAction[htmlx.Action(u)]
+}
+
 func downloadCIS(a *app.App, rawURL, out string) (any, error) {
 	c, err := cis(a)
 	if err != nil {
 		return nil, err
 	}
 	u := strings.ReplaceAll(rawURL, "&amp;", "&")
-	act := htmlx.Action(u)
-	if !(strings.Contains(u, "eID=dumpFile") || strings.Contains(u, "/fileadmin/") || downloadAction[act]) {
-		return nil, fmt.Errorf("only file links (eID=dumpFile, /fileadmin/, document) can be downloaded")
+	if !isCISFileLink(u) {
+		return nil, fmt.Errorf("only file links (eID=dumpFile, /fileadmin/, /securedl/, document) can be downloaded")
 	}
 	data, ct, name, err := c.Download(u)
 	if err != nil {
