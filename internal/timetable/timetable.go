@@ -45,9 +45,23 @@ var kindNames = map[string]string{
 
 var moduleRe = regexp.MustCompile(`^[A-Z]{1,3}\d{2,4}[a-z]?$`)
 
+// ErrNotCalendar: the answer is something else than an iCalendar file, e.g. an
+// HTML page during maintenance. Never the same as a calendar without events.
+var ErrNotCalendar = errors.New("answer is not an iCalendar file (no BEGIN:VCALENDAR)")
+
+// ErrTruncated: the calendar starts but does not end, so events may be missing.
+var ErrTruncated = errors.New("iCalendar file is cut off (no END:VCALENDAR)")
+
 // ParseICS parses VEVENTs. Only the properties sked.de emits are interpreted.
+// No events and no error means the calendar is complete and really empty.
 func ParseICS(data string) ([]Event, error) {
-	lines := unfold(data)
+	lines := unfold(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(data), "\ufeff")))
+	if !strings.EqualFold(strings.TrimSpace(lines[0]), "BEGIN:VCALENDAR") {
+		return nil, ErrNotCalendar
+	}
+	if !strings.EqualFold(strings.TrimSpace(lines[len(lines)-1]), "END:VCALENDAR") {
+		return nil, ErrTruncated
+	}
 	var out []Event
 	var cur map[string]string
 	var curParams map[string]string
@@ -80,6 +94,9 @@ func ParseICS(data string) ([]Event, error) {
 		}
 		cur[name] = l[i+1:]
 		curParams[name] = params
+	}
+	if cur != nil {
+		return nil, ErrTruncated
 	}
 	return out, nil
 }

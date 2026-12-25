@@ -39,7 +39,8 @@ type hit struct{ Method, Path, Action string }
 type fakeCIS struct {
 	mu     sync.Mutex
 	hits   []hit
-	noPlan bool // own Zenturie missing from the timetable list (thesis semester)
+	noPlan bool   // own Zenturie missing from the timetable list (thesis semester)
+	ics    string // answer for .ics files instead of the fixture
 }
 
 func (f *fakeCIS) handler(t *testing.T) http.HandlerFunc {
@@ -108,6 +109,11 @@ func (f *fakeCIS) handler(t *testing.T) http.HandlerFunc {
 		case p == "/mein-profil/meine-planung/mein-stundenplan":
 			page("stundenplan/testdata/mein_stundenplan_keiner.html")
 		case strings.HasSuffix(p, ".ics"):
+			if f.ics != "" {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				io.WriteString(w, f.ics)
+				return
+			}
 			w.Header().Set("Content-Type", "text/calendar")
 			page("timetable/testdata/zenturie.ics")
 		case p == "/studium/bachelor/seminare":
@@ -501,6 +507,32 @@ func TestNoOwnTimetableIsEmptyNotAnError(t *testing.T) {
 	out, isErr := call(t, c, "nak_selfcheck", nil)
 	if isErr || strings.Contains(out, `"unavailable"`) || strings.Contains(out, `"drift"`) {
 		t.Errorf("selfcheck without own plan:\n%s", out)
+	}
+}
+
+func TestTimetableAnsweredWithHTMLIsAnErrorNotEmpty(t *testing.T) {
+	e := newEnv(t)
+	e.cis.ics = "<!DOCTYPE html><html><body><h1>Wartungsarbeiten</h1></body></html>"
+	c := startMCP(t, e.app)
+	if out, isErr := call(t, c, "cis_timetable", map[string]any{"from": "2026-07-27", "days": 14}); !isErr || !strings.Contains(out, "I23a_6.ics") {
+		t.Errorf("cis_timetable: err=%v\n%.800s", isErr, out)
+	}
+	// Tools over several sources still answer, but name the missing one.
+	for tool, args := range map[string]map[string]any{
+		"nak_agenda":    {"from": "2026-07-27", "days": 14},
+		"nak_dashboard": nil,
+		"nak_module":    {"module_nr": "I151"},
+	} {
+		out, isErr := call(t, c, tool, args)
+		if isErr || !strings.Contains(out, "unavailable_sources") || !strings.Contains(out, "cis_stundenplan") {
+			t.Errorf("%s: err=%v, timetable not reported as unavailable\n%.800s", tool, isErr, out)
+		}
+		if strings.Contains(out, "next_sessions") || strings.Contains(out, "lectures_today_tomorrow") {
+			t.Errorf("%s: shows an empty timetable\n%.800s", tool, out)
+		}
+	}
+	if out, isErr := call(t, c, "nak_selfcheck", nil); isErr || !strings.Contains(out, "not an iCalendar file") {
+		t.Errorf("selfcheck: err=%v\n%s", isErr, out)
 	}
 }
 

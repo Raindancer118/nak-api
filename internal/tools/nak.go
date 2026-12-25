@@ -495,7 +495,9 @@ func moduleOverview(a *app.App, nr string) (any, error) {
 		}
 		now := a.Now().In(a.Zone)
 		from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, a.Zone)
-		if evs, _, err := lectures(a, c, Args{"module_nr": nr}, from, from.AddDate(0, 0, 60)); err == nil {
+		if evs, _, err := lectures(a, c, Args{"module_nr": nr}, from, from.AddDate(0, 0, 60)); err != nil {
+			p.fail("cis_stundenplan", err)
+		} else {
 			if len(evs) > 10 {
 				evs = evs[:10]
 			}

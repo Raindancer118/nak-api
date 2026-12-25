@@ -46,6 +46,12 @@ func (s *Server) calendarFeed(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	agenda, agendaErr := s.cachedTool("nak_agenda", tools.Args{"days": 56})
+	if agendaErr == nil && lacksTimetable(agenda) {
+		w.Header().Set("Retry-After", "1800")
+		http.Error(w, "Stundenplan im CIS gerade nicht lesbar", http.StatusServiceUnavailable)
+		return
+	}
 	var cal icsWriter
 	cal.line("BEGIN:VCALENDAR")
 	cal.line("VERSION:2.0")
@@ -58,13 +64,13 @@ func (s *Server) calendarFeed(w http.ResponseWriter, r *http.Request) {
 	cal.line("X-PUBLISHED-TTL:PT1H")
 
 	stamp := s.cfg.Now().UTC().Format("20060102T150405Z")
-	if raw, err := s.cachedTool("nak_agenda", tools.Args{"days": 56}); err == nil {
+	if agendaErr == nil {
 		var ag struct {
 			Days []struct {
 				Events []agendaEvent `json:"events"`
 			} `json:"days"`
 		}
-		json.Unmarshal(raw, &ag)
+		json.Unmarshal(agenda, &ag)
 		for _, d := range ag.Days {
 			for _, e := range d.Events {
 				s.writeEvent(&cal, e, stamp)
@@ -96,6 +102,18 @@ func (s *Server) calendarFeed(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `inline; filename="naknak.ics"`)
 	w.Header().Set("Cache-Control", "private, max-age=900")
 	w.Write([]byte(cal.String()))
+}
+
+// lacksTimetable: the lectures are missing because the CIS could not be read,
+// not because there are none. Calendar apps delete what a feed no longer
+// lists, so such an agenda must not be served as a calendar.
+func lacksTimetable(agenda json.RawMessage) bool {
+	var a struct {
+		Unavailable map[string]string `json:"unavailable_sources"`
+	}
+	json.Unmarshal(agenda, &a)
+	_, missing := a.Unavailable["cis_stundenplan"]
+	return missing
 }
 
 type agendaEvent struct {
