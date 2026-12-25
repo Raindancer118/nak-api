@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/Raindancer118/nak-api/internal/app"
+	"github.com/Raindancer118/nak-api/internal/tools"
 )
 
 func calendarURL(t *testing.T, h *harness) string {
@@ -46,6 +49,23 @@ func TestCalendarFeed(t *testing.T) {
 	}
 	if strings.Count(ics, "BEGIN:VEVENT") != 3 {
 		t.Errorf("events: %d", strings.Count(ics, "BEGIN:VEVENT"))
+	}
+}
+
+// A feed without the lectures would make calendar apps delete them; an error
+// makes them keep what they have. Other missing sources don't block the feed.
+func TestCalendarFeedFailsWithoutTheTimetable(t *testing.T) {
+	for source, want := range map[string]int{"cis_stundenplan": http.StatusServiceUnavailable, "moodle": http.StatusOK} {
+		h := newHarness(t)
+		h.app.ConfigDir = t.TempDir()
+		h.web.reg.Get("nak_agenda").Run = func(*app.App, tools.Args) (any, error) {
+			return map[string]any{"days": []any{}, "unavailable_sources": map[string]string{source: "down"}}, nil
+		}
+		res := h.do(t, "GET", calendarURL(t, h), "", nil)
+		b, _ := io.ReadAll(res.Body)
+		if res.StatusCode != want || strings.Contains(string(b), "BEGIN:VCALENDAR") != (want == http.StatusOK) {
+			t.Errorf("%s missing: %d, want %d\n%s", source, res.StatusCode, want, b)
+		}
 	}
 }
 
